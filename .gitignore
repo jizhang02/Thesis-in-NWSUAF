@@ -1,0 +1,14 @@
+# Local build output and IDE state
+bin/
+obj/
+.vs/
+*.exe
+*.dll
+*.pdb
+*.o
+*.user
+*.depend
+*.layout
+
+# Local signing material
+*.pfx

@@ -1,0 +1,441 @@
+光子映射 设计文档 20150621
+THU\CST\33\古裔正 zsyzgu@163.com
+
+一、简介
+	一个集ray casting、ray tracing、photon mapping、PPM和SPPM为一体的图像渲染引擎，可以在场景配置文件中选择其中一种算法。
+	RC(ray casting)：只计算漫反射。
+	RT(ray tracing)：计算漫反射、反射和折射。
+	PM(photon mapping)：在我的实现中，直接光照使用光线跟踪，而焦散、辉映等二次光照则使用光子映射，减少PM带来的噪点。
+	PPM(progressive photon mapping)：可以把全局光照模型做到任意精确，只要时间允许。
+	SPPM(stochastic progressive photon mapping)：PPM和ray tracing交替进行，在有景深效果等对单像素需要重复采样的情况下，比PPM更具有鲁棒性。
+
+二、环境
+	编程语言：c++
+	编译工具：mingw32-4.8.1
+	运行环境：win8
+
+三、各类数据和接口（顺序是从底层到顶层，以及编译顺序）
+【vector3：三维向量库】
+class Vector3
+	数据：
+		1: double x,y,z;				变量的三个分量
+	接口：
+		1: ~						支持各种加减乘除运算，其中A*B表示分量分别相乘
+		2: Vector3 Dot(Vector3&);			点乘
+		3: Vector3 Cross(Vector3&);			叉乘
+		4: Vector3 Module();				模长
+		5: Vector3 Module2();				模长的平方
+		6: Vector3 Distance(Vector3&);			到一点的距离
+		7: Vector3 Distance2(Vector3&);			到一点的距离的平方
+		8: double& GetCoord(int axis);			得到某条轴上的坐标值，axis=0,1,2时分别表示x,y,z轴
+		9: Vector3 GetUnitVector();			得到单位向量
+		10: void AssRandomVector();			使该向量变成一个随机的单位向量
+		11: Vector3 GetAnVerticalVector();		得到一个垂直的向量
+		12: bool IsZeroVector();			判断是否为零向量，有误差分析
+		13: void Input(stringstream&);			从流中读取数据
+		14: Vector3 Reflect(Vector3 N);			计算该光线遇到面N的反射光线
+		15: Vector3 Refract(Vector3 N,double n);	计算该光线遇到面N的折射光线（折射率之比为n）
+		16: Vector3 Diffuse();				以该向量为法向量得到以漫反射的概率分布得到一个反射射线
+		17: Vector3 Rotate(Vector3 axis,double theta);	将向量沿着axis轴逆时针旋转theta度
+		18：void Output();				输出三个分量
+
+【color: 色彩库】
+class Color
+	数据：
+		1: double r,g,b;				色光三原色（红、绿、蓝）的亮度，取值0~1
+	接口：
+		1: ~						支持各种加减乘除运算
+		2: Color Confine();				得到色光亮度分量均不大于1的色光（实际上有可能大于1但屏幕不能显示）
+		3: Color Exp();					各分量赋值为自然对数的该分量次方
+		4: double Power();				计算该色光的能量
+		5: double RGBMax();				返回三个分量中的最小值
+		5: void Input(stringstream&);			从流中读取数据
+		6: bool IsZeroColor();				判断该颜色是否为黑，有误差分析
+
+【bmp: 图片库】
+class Bmp
+	数据：
+		1: ~						bmp文件相关数据
+	接口：
+		1: ~						各种基本数据的获取和设置函数
+		2: Bmp(int H=0,int W=0);			构造时可以规定图片大小
+		3: void Initialize(int H,int W);		初始化一个图片
+		4: void Input(string file);			从一个bmp文件时读取数据
+		5: void Output(string file);			把数据输出到一个bmp文件中
+		6: Color GetSmoothColor(double u,double v);	得到在象素(u,v)的色光，取周围整数象素色光的加权平均值
+
+【material：材质类】
+class Material
+	数据：
+		1: Color color,absor;				物品色彩、透明物品吸收的色光
+		2: double refl,refr,diff,spec;			反射、折射、漫反射、镜面漫反射的百分比
+		3: double rindex;				折射率
+		4: double drefl;				蒙特卡罗算法模拟镜面漫反射时，反射光线的偏差半径（=0时不使用该算法）
+		5: Bmp* texture;				纹理相关的bmp的文件(=NULL时不加纹理)
+		6: Bmp* bump;					凹凸纹理对应的bmp文件(=NULL时不加凹凸处理)
+	接口：
+		1: void Input(string var,stringstream&);	从流中读取数据，其中var提示要读取的变量
+		2: void BRDF(Vector3 ray_R, Vector3 N, Vector3 ray_I);
+								漫反射光照模型。其中ray_R为光源方向，N为碰撞点处的法向量，ray_I为检测射线的方向，当ray_R和ray_I和N的夹角小于180度时有效
+
+
+【scene：场景库】
+class Scene
+	数据：
+		1: Primitive* primitive_head;			物品集的链表头
+		2: Light* light_head;				光源集的链表头
+		3: Camera* camera;				摄像机的指针
+		4: Color background_color;			背景颜色
+	接口：
+		1: ~						基本数据的获取和设置函数
+		2: void CreateScene(string file);		从文件中读入场景的数据（有一定的格式，在用户手册中介绍）
+		3: Collider* FindNearestPrimitive(Vector3 ray_O,Vector3 ray_V);
+								计算光线(ray_O,ray_V)碰到的第一个物体，以碰撞器类Collider包装返回
+		4: LightCollider* FindNearestLight(Vector3 ray_O,Vector3 ray_V);
+								计算光线(ray_O,ray_V)碰到的第一个光源，以光源碰撞器类LightCollider包装返回
+
+
+【camera：摄像机库】
+	常数：
+		1: const int KD_MAX_THREADS;			建立复杂场景的KD树时的最大线程数
+		2: const int RT_MAX_THREADS;			光线跟踪部分的线程数
+		3: const int PM_MAX_THREADS;			光子映射部分的线程数
+		4: const int STD_DOF_SAMPEL;			标准情况下渲染景深效果的采样数
+		5: const std::string STD_ALGORITHM;		标准情况下使用的渲染算法
+		6: const double STD_APERTURE;			标准情况下光圈大小，大于0时渲染景深效果
+		7: const double STD_FOCAL_LEN;			标准情况下的焦距
+		8: const double STD_LENS_WIDTH,STD_LENS_HEIGHT;	标准镜头的长（或宽）与感光点到镜头距离的比值
+		9: const int STD_IMAGE_WIDTH,STD_IMAGE_HEIGTH;	标准照片的象素长（或宽）
+		10: const int STD_SHADE_QUALITY;		~*16=标准情况下，蒙特卡罗计算阴影时的计算次数
+		11: const int STD_DREFL_QUALITY;		标准情况下，蒙特卡罗计算镜面漫反射时的计算次数	
+		12: const int STD_MAX_HITPOINTS;		标准情况下碰撞点图容量
+		13: const int STD_ITERATIONS;			标准情况下PPM算法的迭代次数
+		14: const int STD_REDUCTION;			标准情况下PPM算法中收敛半径的收敛系数
+		14: const int STD_MAX_PHOTONS;			标准情况下光子图容量
+		15: const int STD_EMIT_PHOTONS;			标准情况下发射光子数
+		16: const int STD_SAMPLE_PHOTONS;		标准情况下采样光子数
+		17: const double STD_SAMPLE_DIST;		标准情况下采样光子半径
+class Camera
+	数据：
+		1: std::string algorithm;			使用的算法（可选值为RC、RT、PM和PPM）
+		2: Vector3 O,N,Dx,Dy;				感光点位置、朝向、镜头长宽半轴
+		3: double dofSameple;				渲染景深效果的采样数
+		4: double aperture;				光圈大小，大于0时渲染景深效果
+		5: double focalLen;				焦距
+		6: double lens_W,lens_H;			镜头的长（或宽）与感光点到镜头距离的比值
+		7: int W,H;					照片的象素长（或宽）
+		8: Color** data;				储存渲染出来的图片（每个象素的色彩）
+		9: double shade_quality;			~*16=蒙特卡罗计算阴影时的计算次数
+		10: double drefl_quality;			蒙特卡罗计算镜面漫反射时的计算次数
+		11: int max_hitpoints;				碰撞点图容量
+		12: int iterations;				PPM算法的迭代次数
+		13: double reduction;				PPM算法中收敛半径的收敛系数
+		14: int max_photons;				光子图容量
+		15: int emit_photons;				发射光子数
+		16: int sample_photons;				采样光子数
+		17: double sample_dist;				采样光子半径
+	接口：
+		1: ~						基本数据的获取和设置函数
+		2: Vector3 Emit(double i,double j);		得到象素(i,j)对应的射出光线
+		3: void DofEmit(double i,double j,Vector3* dof_O,Vector3* dof_V);
+								需要渲染景深时象素(i,j)对应的一个随机的射出光线（改变dof_O和dof_V）
+		3: void Initialize();				初始化，在摄像机数据读入完成之后，摄像之前执行（Scene::CreateScene()的最后）。用于开数组和计算一些必要的量
+		4: void Input(string var,stringstream& fin);	从流中读取数据，其中var提示要读取的变量
+		5: void Output(Bmp*);				把得到的色光数据导入到bmp文件中
+
+【primitive：物品库】
+class Collider（碰撞器类）
+	数据：
+		1: Primitive* pri;				碰撞到的物体
+		2: [public:]double dist;			射线到碰撞点的距离
+		3: [public:]bool crash;				是否碰撞到
+		4: [public:]bool front;				碰撞到物体法向量方向的表面
+		5: [public:]N;					碰撞点处物体的法向量
+		6: [public:]C;					碰撞点
+		7: [public:]I;					入射射线的方向
+	接口：
+		1: ~						物体的获取和设置函数
+class Primitive（物品基类）
+	数据：
+		1: int sample;					每个物品都有的一个随机数，用于渲染时hash判断是否可能有锯齿
+		2: Material* material;				物品材质
+		3: Primitive* next;				下一个物品（用链表储存物品集）
+	接口：
+		1: ~						各种基本数据的获取和设置函数
+		2: virtual void PreTreatment();			在读入完物体信息后调用，进行预处理
+		2: virtual void Input(string var,stringstream&);从流中读取数据，其中var提示要读取的变量
+		3: virtual Collider Collide(Vector3 ray_O,Vector3 ray_V);
+								计算光线(ray_O,ray_V)到物品碰撞情况，以碰撞器类返回结果
+		4: virtual Color GetTexture(Vector3 C);		计算碰撞点C的纹理色彩
+
+【plane：平面库】继承自primitive
+class Plane:public Primitive
+	数据： 
+		1: Vector3 N;					平面法向量
+		2: double R;					平面与原点距离
+		3: Vector3 Dx,Dy;				平面的坐标轴，用于计算纹理，其长度有意义（纹理图片在场景中的长宽）
+	接口：
+		1: ~						如基类中规定的虚函数
+
+【sphere：球体库】继承自primitive
+class Sphere:public Primitive
+	数据：
+		1: Vector3 O;					球心坐标
+		2: double R;					球的半径
+		3: Vector3 De,Dc;				球的坐标轴（z轴和与之垂直的辐角为0的轴），用于计算纹理
+	接口：
+		1: ~						如基类中规定的虚函数
+
+【rectangle：矩形库】继承自primitive
+class Rectangle:public Primitive
+	数据：
+		1: Vector3 N;					所在平面的法向量
+		2: double R;					所在平面与原点的距离
+		3: Vector3 Dx,Dy;				所在平面的坐标轴，用于计算纹理，其长度为矩形的长和宽的一半
+	接口：
+		1: ~						如基类中规定的虚函数
+
+【triangle：三角形库】继承自primitive
+class Triangle:public Primitive
+	数据：
+		1: Polyhedron* parent;				所属的三维模型（如果为NULL则三角形单独存在）
+		2: Vector3 N;					平面的法向量
+		3: Vector3 pos[3];				三角形的三个点
+		4: int vertex[3];				如果属于某三维模型，则三个点在模型中对应的顶点编号
+		5: int textureVertex[3];			如果属于某三维模型，则三个点在模型中对应的纹理点编号
+		6: int normalVectorID[3];			如果属于某三维模型，则三个点在模型中对应的法向量编号
+		7: mainCoord;					主轴（三角形投影在coord平面上时面积较大）
+		8: double nu,nv,nd,bnu,bnv,cnu,cnv;		重心坐标相关变量，需要预处理，用于快速求交
+	内部接口：
+		1: Vector3(Vector3 N,Vector3 C);		根据原法向量和碰撞点C，返回经过凹凸扰动的法向量
+	接口：
+		1: ~						如基类中规定的虚函数
+		2: ~						基本数据的获取和设置函数
+		3: double GetMinCoord(int coord);		获取在coord轴上的最小坐标值
+		4: double GetMaxCoord(int coord);		获取在coord轴上的最大坐标值
+
+【Polyhedron：三维模型库】继承自primitive
+class Polyhedron:public Primitive
+	数据：
+		1: Vector3 O;					三维模型中心的坐标
+		2: Vector3 size;				三个坐标轴上将原obj模型放缩的比率
+		3: Vector3 angles;				三个坐标轴上将原obj模型旋转的角度
+		4: Vector3* vertexN;				三维模型中的所有法向量
+		5: std::pair<double,double>* pixel;		三维模型中的所有纹理点
+		6: TriangleTree* tree;				用于组织三角面片的kd-tree
+	接口：
+		1: ~						如基类中规定的虚函数
+		2: ~						基本数据的获取和设置函数
+
+【light：光源库】
+class Light
+	数据：
+		1: int sample;					每个光源都有的一个随机数，用于渲染时hash判断是否可能有锯齿
+		2: Color color;					光源的色光
+		3: Light* next;					下一个光源（用链表储存光源集）
+		4: [public:]double crash_dist;			碰撞前光线走过的距离
+	接口：
+		1: ~						各种基本信息的获取函数
+		2: virtual void Input(string var,stringstream&);从流中读取数据，其中var提示要读取的变量
+		3: virtual void GetO()=0;			得到光源中心位置
+		4: virtual bool Collide(Vector3 ray_O,Vector3 ray_V)=0;
+								计算光线(ray_O,ray_V)到物品碰撞情况，碰撞前走过距离存在crash_dist中，返回是否有碰撞
+		5: virtual Color GetIrradiance(Primitive* pri,Primitive* primitive_head,int shade_quality,int* hash)=0;
+								计算碰撞点的光照度乘上diff或spec的比率，考虑阴影
+		6: virtual Photon EmitPhoton();			随机得到一个刚被发射出来的光子
+
+【pointLight：点光源库】继承自light
+class PointLight:public Light
+	数据：
+		1: Vector3 O;					光源位置
+	接口：
+		1: ~						如基类中规定的虚函数
+
+【areaLight：矩形光源库】继承自light
+class AreaLight:public Light
+	数据：
+		1: Vector3 O;					光源中心的位置
+		2: Vector3 Dx,Dy;				光源的坐标，其长度有意义（半轴长）
+	接口：
+		1: ~						如基类中规定的虚函数
+
+【objReader：obj读取库】
+class ObjReader
+	数据：
+		1: Polyhedron* polyhedron;			该obj文件导入到的三维模型对象
+		2: int vSize;					顶点数量
+		3: int vtSize;					纹理点数量
+		4: int vnSize;					法向量数量
+		5: int fSize;					三角面片数量
+		6: int matSize;					材质数量
+		7: Vector3* v;					所有顶点
+		8: std::pair<double,double>* vt;		所有纹理点
+		9: Vector3* vn;					所有法向量
+		10: Triangle** tris;				所有三角形面片
+		11: Material** mat;				所有材质
+		12: std::map<std::string,int> matMap;		材质名字和编号的对应关系
+	内部接口：
+		1: void ReadMtlSize(std::string file);		获得材质数量
+		2: void ReadObjSize(std::string file);		获取顶点、纹理点、法向量和三角面片的数量
+		3: void ReadMtl(std::string file);		读取mtl文件
+		4: void CalnVn();				计算各顶点处的法向量
+	接口：
+		1: ~
+		2: void ReadObj(std::string file);		读取obj文件，并根据polyhedron的要求进行放缩或选择，最后导入到polyhedron中
+
+【triangleTree：三角形kd-tree库】
+class TriangleBox（三角形kd-tree节点的包围盒类）
+	数据：
+		1: Vector3 minPos;				包围盒于三个坐标轴的最小值
+		2: Vector3 maxPos;				包围盒于三个坐标轴的最大值
+	接口：
+		1: void Update(Triangle* tri);			给一个新加入的三角形，维护包围盒
+		2: bool Cantain(Vector3 O);			判断一个点是否在包围盒中
+		3: double CalnArea();				包围盒的表面积
+		4: double Collide(Vector3 ray_O,Vector3 ray_V);	射线(ray_O,ray_V)与包围盒求交，返回距离，距离<0时不相交
+class TriangleNode（三角形kd-tree的节点类）
+	数据：
+		1: Triangle** tris;				节点上的所有三角形
+		2: int size;					节点上的三角形数量
+		3: int plane;					划分的平面
+		4: double split;				划分处坐标值
+		5: TriangleBox box;				节点所在包围盒
+		6: TriangleNode* leftNode;			左子节点
+		7: TriangleNode* rightNode;			右子节点
+class TriangleTree（三角形kd-tree类）
+	数据：
+		1: TriangleNode* root;				根节点
+	内部接口：
+		1: void DeleteTree(TriangleNode* node);		递归删除这课树，目前递归到node节点
+		2: void SortTriangle(Triangle** tris,int l,int r,int coord,bool minCoord);
+								给tris[l~r]的三角形排序，coord为关键轴，minCoord表示是否以该轴坐标值更小的节点排序
+		3: void DivideNode(TriangleNode* node);		划分节点
+		4: Collider TravelTree(TriangleNode* node,Vector3 ray_O,Vector3 ray_V);
+								射线(ray_O,ray_V)遍历kd-tree，到达节点node
+	接口：
+		1: ~
+		2: void BuildTree();				建树
+		3: Collider Collide(Vector3 ray_O,Vector3 ray_V);
+								检测射线(ray_O,ray_V)到该三维模型的碰撞情况，以Collier碰撞类打包返回
+
+【photonmap：光子图库】
+class Photon（光子）
+	数据：
+		1: Vector3 pos,dir;				光子碰撞位置和入射方向
+		2: Color power;					光子能量
+		3: int plane;					光子在KD树中划分的平面
+class Nearestphotons（最近k光子最大堆）
+	数据：
+		1：Vector3 pos;					求关于点pos的最近k光子
+		2: int max_photons;				最大保留光子数
+		3: int found;					已经找到的光子数
+		4: bool got_heap;				是否已建堆
+		5: double* dist2;				最近光子与点pos平方距离
+		6: Photon** photons;				最近光子
+class Photonmap（光子图）
+	数据：
+		1: int max_photons,stored_photons;		最大光子数和储存光子数
+		2: int emit_photons;				发射光子数
+		2: Photon *photons;				所有储存光子
+		3: Vector3 box_min,box_max;			空间范围的两个角
+	内部接口：
+		1: BalanceSegment(Photon* porg,int index,int st,int en);
+								平衡porg[st~en]的光子
+		2: MedianSplit(Photon* porg,int st,int en,int med,int axis);
+								以axis为轴，med为中心划分porg[st~en]的光子
+		3: void LocatePhotons(Nearestphotons* np,int index);
+								寻找最近k光子，输入输出数据都在np中
+	接口：
+		1: ~						基本数据的获取和设置函数
+		2: Color GetIrradiance(Collider* collider,double max_dist,int n);
+								求碰撞点C（平面法向量N）处的光通量，用最近n个光子来估算，保证能在半径max_dist中找到这些光子
+		3: double GetRadius2(Collider* collider, double max_dist,int n);
+								求碰撞点处包含n个光子的最小半径，与max_dist取较小值
+		4: void Store(Photon);				把一个光子储存在光子图中
+		5: void Balance();				建平衡KD树，在光子储存完毕之后，询问之前使用
+
+【hitpointMap：碰撞点库】
+class Hitpoint（碰撞点）
+	数据：
+		1: Vector3 pos,dir;				碰撞点的位置和入射方向
+		2: Vector3 N;					碰撞点的法向量
+		3: Primitive* primitive;			碰撞点所在物体
+		4: int rc;					rc对应图像像素(rc/W,rc%W)
+		5: Color weight;				该碰撞点对像素的权重
+		6: int plane;					碰撞点在KD树中划分的平面
+		7: float R2,maxR2;				碰撞点包含num个光子的球的半径，以及子树下节点半径的最大值
+		8: float num,deltaNum;				碰撞点包含了num个光子，以及在新一轮光子映射中增加的光子数
+		9: Color color;					该碰撞点计算得的色光
+	接口：
+		1: CalnIrradiance(Photon*);			计算一个光子对碰撞点色光的影响
+class HitpointMap（碰撞点图）
+	数据：
+		1: maxHitpoints,storedHit			最大碰撞点数和储存碰撞点数
+		2: Hitpoint* hitpoints;				所有储存碰撞点
+		3: Vector3 boxMin,boxMax;			空间范围的两个角
+		4: double reduction;				PPM算法中的衰减系数
+	内部接口：
+		1: void BalanceSegment(Hitpoint* horg, int index, int st, int en);
+								平衡horg[st~en]的碰撞点
+		2: void MedianSplit(Hitpoint* horg, int st, int en, int med, int axis);
+								以axis为轴，med为中心划分horg[st~en]的碰撞点
+		3: void MaintainHitpointsMaxR2();		维护树中各节点的maxR2
+		4: void LocatePhoton(Photon* photon, int index);把光子算入包含它的碰撞点中
+	接口：
+		1: ~						基本数据的获取和设置函数
+		2: void Store(Hitpoint);			把一个碰撞点存储在碰撞点图中
+		3: void MaintainHitpoints();			维护这些碰撞点，PPM算法中每次迭代调用一次以完成半径衰减
+		4: void Balance();				建平衡KD树，在碰撞点存储完毕之后，询问之前使用
+		5: void InsertPhoton(Photon);			在碰撞点图中插入一个光子，计算该光子对图像的影响
+
+【raytracer：光线追踪引擎库】
+class Raytracer
+	数据：	
+		1: string input,output;				输入文件名（txt文件）和输出文件名（bmp文件）
+		2: Scene* scene;				待渲染的场景
+		3: Camera* camera;				场景中的摄像头
+		4: Photonmap* photonmap;			光子图
+		5: HitpoingMap* hitpointMap;			碰撞点图
+	内部接口：	
+		1: Color CalnDiffusion(Collider* collider,int* hash,int rc,Color weight);
+								计算漫反射色光，hash用于记录光线经过的物品（hash值不同的相邻象素要使用超级取样去锯齿），rc为对应像素点，weight为此射线对像素的权重
+		2: Color CalnReflection(Collider* collider,Vector3 ray_V,int dep,bool refracted,int* hash,int rc,Color weight);
+								计算反射后得到的色光，其中ray_V是入射光线的方向，dep是迭代层数，refracted表示射线是否被折射过奇数次
+		3: Color CalnRefraction(Collider* collider,Vector3 ray_V,int dep,bool refracted,int* hash,int rc,Color weight);
+								计算折射后得到的色光
+		4: Color RayTracing(Vector3 ray_O,Vector3 ray_V,int dep,bool refracted,int* hash,int rc,Color weight);
+								光线追踪的主要迭代函数，衔接不同层次的光线
+		5: Sampling(int threadID,int randID);		光线追踪采样，threadID是线程编号，randID用作随机数种子
+		6: Resampling(int threadID,int randID);		光线追踪超级采样（去锯齿）
+		7: MultiThreadSampling(int randIDBase = 0);	组织多线程的光线追踪采样（随机种子从randIDBase往上取）
+		8: MultiThreadResamplling(int randIDBase = 0);	组织多线程的光线追踪超级采样（随机种子从randIDBase往上取）
+		9: ProgressivePhotonMapping(int SPPMIter = 0);	PPM算法中的迭代过程（SPPM中调用该函数第SPPMIter次）
+		10: GenerateImage(std::string file);		将camera中的数据导出到file图像文件中
+	接口：
+		1: ~						设置输入输出文件名
+		2: void Run();					开始渲染，根据输入txt文件中的数据，渲染出图像导出在输出bmp文件中
+
+【photontracer：光子映射引擎库】
+class Photontracer
+	数据：
+		1: Scene* scene;				待渲染的场景
+		2: Photonmap* photonmap;			光子图
+		3: HitpoingMap* hitpointMap;			碰撞点图
+	内部接口：
+		1: void PhotonTracing(Photon,int dep);		光子映射的主要迭代函数，起衔接作用
+		2: bool PhotonDiffusion(Collider* collider,Photon,int dep,bool refracted,double* prob);
+								判断光子是否作漫反射（概率事件），是则模拟之，refracted表示射线是否被折射过奇数次
+		3: bool PhotonReflection(Collider* collider,Photon,int dep,bool refracted,double* prob);
+								判断光子是否作反射
+		4: bool PhotonRefraction(Collider* collider,Photon,int dep,bool refracted,double* prob);
+								判断光子是否作折射
+		5: void Emitting(int threadID,int randID);	组织进行多线程的光子映射，threadID是线程编号，randID用作随机数种子
+	接口：
+		1: ~						场景和光子图的设置函数
+		2: Photonmap* CalnPhotonmap();			根据场景计算出光子图
+		3: void Run(int randIDBase = 0);		开始运算，根据场景计算出光子图（随机种子从randIDBase往上取）
+
+四、如果需要加入新的物体或光源
+具体的物体类和光源类可以通过派生类来实现，要求如下：
+	1: 实现基类中的虚函数；
+	2: 修改函数Scene::CreateScene()中的判断。
