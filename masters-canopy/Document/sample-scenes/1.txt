@@ -1,0 +1,83 @@
+// Use // or # to start a comment.
+// Fields marked required must be supplied. Other fields are optional or have defaults.
+background			# Set the background
+	color= 0.05 0.05 0.05		// Background color [default: (0,0,0)]
+end				# End background settings
+
+camera				# Set the camera parameters
+	algorithm= PM			// Rendering algorithm (RC, RT, PM, PPM, or SPPM) [default: PPM]
+	O= -2 2 0.5			// Film-plane position [required]
+	N= 0.6 1 -0.6			// Camera viewing direction [required]
+	image_H= 760			// BMP image height in pixels [default: 420]
+	image_W= 1280			// BMP image width in pixels [default: 420]
+	lens_H= 0.6			// Lens height relative to the lens-to-film distance [default: 0.88]
+	lens_W= 1.0			// Camera lens width [default: 0.88]
+	shade_quality= 4		// Area light sampling quality [default: 4]
+	drefl_quality= 20		// Glossy reflection quality [default: 20]
+	max_photons= 5000000		// Photon map capacity [default: 500000; recommended for PM: 1e7]
+	emit_photons= 20000000		// Total emitted photons [default: 100000; recommended for PM: 1e7]
+	sample_photons= 500		// Photon sample count [default: 10; recommended for PM: 500]
+	sample_dist= 1			// Maximum sampling radius [default: 0.1]
+end
+
+light area			# Set up a rectangular light
+	O= 3 3 3			// Center of the rectangular light [required]
+	Dx= 1.5 0 0			// Rectangular light half-axis in x [required]
+	Dy= 0 1.5 0			// Rectangular light half-axis in y [required]
+	color= 25 25 25			// Light color [required]
+end
+
+primitive sphere		# Set up a transparent glass sphere
+	O= -0.5 5.14 -1.8		// Sphere [required]
+	R= 0.2				// Radius [required]
+	refr= 1				// Refraction fraction [default: 0]
+	rindex= 1.7			// Refractive index [required with refraction]
+	absor= 1 0 0			// Absorbed color intensity [required with refraction]
+end
+
+primitive sphere		# Set up a transparent glass sphere
+	O= 0 5 -1.8
+	R= 0.2
+	refr= 1
+	rindex= 1.7
+	absor= 0 1 0
+end
+
+primitive sphere		# Set up a transparent glass sphere
+	O= 0.5 5.14 -1.8
+	R= 0.2
+	refr= 1
+	rindex= 1.7
+	absor= 0 0 1
+end
+
+primitive sphere		# Set up a mirror-reflective sphere
+	O= 1.5 6.3 -1.6
+	R= 0.4
+	color= 0.5 0.5 1
+	refl= 1				// Specular reflection fraction [default: 0]
+end
+
+primitive sphere		# Set up a marble sphere
+	O= 0 6 -1.5
+	R= 0.5
+	color= 1 1 1
+	texture= textures/marble.bmp		// Specify the texture BMP file [required with texture]
+	De= 0 0 1			// Sphere z axis [default: (0,0,1); used for texturing]
+	Dc= 0 1 0			// Sphere polar axis [default: (0,1,0); used for texturing]
+	diff= 0.7			// Diffuse reflection fraction [default: 0]
+	refl= 0.3
+	drefl= 0.25			// Monte Carlo glossy reflection deviation radius [default: 0, which disables this sampling]
+end
+
+primitive plane			# Set up the wood floor
+	N= 0 0 1			// Plane outward normal [required]
+	R= -2				// Distance from the origin to the plane [required]
+	color= 1 1 1
+	diff= 0.5
+	refl= 0.5
+	drefl= 0.15
+	texture= textures/floor.bmp
+	Dx= 8 0 0			// Plane x axis, with length equal to the texture width in the scene [required with texture]
+	Dy= 0 8 0			// Plane y axis [required with texture]
+end

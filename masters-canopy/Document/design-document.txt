@@ -1,0 +1,430 @@
+Photon Mapping Design Document
+21 June 2015
+THU / CST / 33 / Gu Yizheng (zsyzgu@163.com)
+
+This translation describes the historical renderer design. Consult the current
+headers for declarations that have changed since the original notes.
+
+1. Overview
+
+Choose the rendering algorithm in the scene configuration file.
+
+- RC (ray casting) computes diffuse reflection.
+- RT (ray tracing) computes diffuse reflection, reflection, and refraction.
+- PM (photon mapping) uses ray tracing for direct lighting and photon mapping
+  for effects such as caustics and indirect illumination. This reduces noise
+  from photon mapping in the direct-light estimate.
+- PPM (progressive photon mapping) refines the global illumination estimate
+  as more iterations are run.
+- SPPM (stochastic progressive photon mapping) alternates ray tracing with PPM.
+  It is more robust when pixels need repeated sampling, as in depth of field.
+
+2. Original environment
+
+Language: C++. Compiler: MinGW32 4.8.1. Operating system: Windows 8.
+
+3. Types and interfaces
+
+Modules are listed from lower-level to higher-level components, following
+the original compilation order.
+
+vector3: 3D vectors
+-------------------
+Vector3
+  Data
+    double x, y, z: Cartesian components.
+  Interface
+    Arithmetic operators: Addition, subtraction, multiplication, and
+      division. A * B is component-wise multiplication for two vectors.
+    Dot(Vector3&): Dot product.
+    Cross(Vector3&): Cross product.
+    Module(), Module2(): Length and squared length.
+    Distance(Vector3&), Distance2(Vector3&): Distance and squared distance.
+    GetCoord(int axis): Coordinate reference for x, y, or z (0, 1, or 2).
+    GetUnitVector(): Normalized vector.
+    AssRandomVector(): Replace this vector with a random unit vector.
+    GetAnVerticalVector(): Return a perpendicular vector.
+    IsZeroVector(): Test whether the vector is zero within a tolerance.
+    Input(stringstream&): Read the components from a stream.
+    Reflect(Vector3 N): Reflect the ray about the surface normal N.
+    Refract(Vector3 N, double n): Refract the ray using normal N and the
+      refractive-index ratio n.
+    Diffuse(): Sample a diffuse reflection direction using this vector as
+      the surface normal.
+    Rotate(Vector3 axis, double theta): Rotate counterclockwise about axis.
+    Output(): Write the three components.
+
+color: RGB colors
+-----------------
+Color
+  Data
+    double r, g, b: Red, green, and blue intensity. Display values are in
+      the range 0 to 1.
+  Interface
+    Arithmetic operators: Color addition, subtraction, multiplication, and
+      division.
+    Confine(): Clamp channel values above 1 for display.
+    Exp(): Compute the natural exponential of each component.
+    Power(): Compute the energy of the color.
+    RGBMax(): Return the largest RGB component, as implemented in color.cpp.
+    Input(stringstream&): Read the color from a stream.
+    IsZeroColor(): Test whether the color is black within a tolerance.
+
+bmp: bitmap images
+------------------
+Bmp
+  Data
+    Bitmap dimensions and pixel data.
+  Interface
+    Basic accessors and setters.
+    Bmp(int H = 0, int W = 0), Initialize(int H, int W): Set image dimensions.
+    Input(string file), Output(string file): Read or write a BMP file.
+    GetSmoothColor(double u, double v): Sample color at (u, v) using a
+      weighted average of neighboring integer pixels.
+
+material: surface materials
+---------------------------
+Material
+  Data
+    Color color, absor: Surface color and per-channel absorption for
+      transparent objects.
+    double refl, refr, diff, spec: Reflection, refraction, diffuse, and
+      specular weights.
+    double rindex: Refractive index.
+    double drefl: Deviation radius for Monte Carlo sampling of glossy
+      reflection. A value of 0 disables that sampling.
+    Bmp* texture: Optional texture bitmap.
+    Bmp* bump: Optional bump-map bitmap.
+  Interface
+    Input(string var, stringstream&): Read the named property from a stream.
+    BRDF(Vector3 ray_R, Vector3 N, Vector3 ray_I): Evaluate the lighting
+      response using the light direction ray_R, the surface normal N, and
+      the ray direction ray_I. The response depends on the directions
+      relative to the normal.
+
+scene: scene objects and lights
+-------------------------------
+Scene
+  Data
+    Primitive* primitive_head: Head of the primitive list.
+    Light* light_head: Head of the light list.
+    Camera* camera: Scene camera.
+    Color background_color: Background color.
+  Interface
+    Basic accessors and setters.
+    CreateScene(string file): Read the scene configuration.
+    FindNearestPrimitive(Vector3 ray_O, Vector3 ray_V): Return the first
+      primitive hit as a Collider.
+    FindNearestLight(Vector3 ray_O, Vector3 ray_V): Return the first light
+      hit as a LightCollider.
+
+camera: camera and rendering settings
+-------------------------------------
+Constants
+  KD_MAX_THREADS, RT_MAX_THREADS, PM_MAX_THREADS: Thread limits for building
+    scene k-d trees, ray tracing, and photon mapping, respectively.
+  STD_DOF_SAMPEL: Default depth-of-field sample count.
+  STD_ALGORITHM: Default rendering algorithm.
+  STD_APERTURE: Default aperture. Positive values enable depth of field.
+  STD_FOCAL_LEN: Default focal length.
+  STD_LENS_WIDTH, STD_LENS_HEIGHT: Default lens width and height relative to
+    the distance between the lens and the film plane.
+  STD_IMAGE_WIDTH, STD_IMAGE_HEIGTH: Default image width and height in pixels.
+  STD_SHADE_QUALITY: Default Monte Carlo shadow quality. The sample count
+    is 16 times this value.
+  STD_DREFL_QUALITY: Default Monte Carlo glossy-reflection sample count.
+  STD_MAX_HITPOINTS: Default hit-point map capacity.
+  STD_ITERATIONS: Default PPM iteration count.
+  STD_REDUCTION: Default PPM radius reduction factor.
+  STD_MAX_PHOTONS: Default photon map capacity.
+  STD_EMIT_PHOTONS: Default number of emitted photons.
+  STD_SAMPLE_PHOTONS: Default photon sample count.
+  STD_SAMPLE_DIST: Default photon sampling radius.
+
+Camera
+  Data
+    algorithm: Rendering algorithm name.
+    Vector3 O, N, Dx, Dy: Film-plane position, viewing direction, and lens axes.
+    dofSameple, aperture, focalLen: Depth-of-field sample count, aperture,
+      and focal length.
+    lens_W, lens_H: Relative lens width and height.
+    W, H: Output image dimensions.
+    Color** data: Rendered pixel colors.
+    shade_quality, drefl_quality: Monte Carlo quality settings for shadows
+      and glossy reflection.
+    max_hitpoints: Hit-point map capacity.
+    iterations, reduction: PPM iteration count and radius reduction factor.
+    max_photons, emit_photons: Photon map capacity and emission count.
+    sample_photons, sample_dist: Photon sampling count and radius.
+  Interface
+    Basic accessors and setters.
+    Emit(double i, double j): Return the ray for pixel (i, j).
+    DofEmit(double i, double j, Vector3* dof_O, Vector3* dof_V): Sample a
+      depth-of-field ray for the pixel and return its origin and direction.
+    Initialize(): Allocate buffers and compute derived settings after reading
+      the camera configuration, at the end of Scene::CreateScene().
+    Input(string var, stringstream& fin): Read the named property.
+    Output(Bmp*): Copy rendered color data into a bitmap.
+
+primitive: intersection results and surface primitives
+------------------------------------------------------
+Collider
+  Data
+    Primitive* pri: Primitive hit by the ray.
+    double dist: Distance traveled to the hit point.
+    bool crash, front: Whether a hit occurred and whether it was on the
+      front-facing side.
+    Vector3 N, C, I: Surface normal, hit point, and incoming ray direction.
+  Interface
+    Primitive accessors and setters.
+
+Primitive
+  Data
+    int sample: Random primitive identifier used by the antialiasing hash.
+    Material* material: Surface material.
+    Primitive* next: Next primitive in the scene list.
+  Interface
+    Basic accessors and setters.
+    PreTreatment(): Precompute derived data after the primitive is read.
+    Input(string var, stringstream&): Read the named property.
+    Collide(Vector3 ray_O, Vector3 ray_V): Return the ray intersection as
+      a Collider.
+    GetTexture(Vector3 C): Sample the texture at hit point C.
+
+plane, sphere, rectangle, triangle, polyhedron: Primitive subclasses
+---------------------------------------------------------------------
+Plane
+  Vector3 N, double R: Plane normal and distance from the origin.
+  Vector3 Dx, Dy: Texture axes. Their lengths give the texture dimensions
+    in the scene.
+  Implements the virtual methods declared by Primitive.
+
+Sphere
+  Vector3 O, double R: Center and radius.
+  Vector3 De, Dc: Texture axes defining the sphere's z axis and the
+    perpendicular zero-azimuth direction.
+  Implements the virtual methods declared by Primitive.
+
+Rectangle
+  Vector3 N, double R: Supporting plane's normal and distance from the origin.
+  Vector3 Dx, Dy: Texture axes. Their lengths are the half-width and
+    half-height of the rectangle.
+  Implements the virtual methods declared by Primitive.
+
+Triangle
+  Polyhedron* parent: Owning mesh, or NULL for a standalone triangle.
+  Vector3 N, pos[3]: Plane normal and three corner positions.
+  vertex[3], textureVertex[3], normalVectorID[3]: Mesh indices for the
+    vertices, texture coordinates, and normals.
+  mainCoord: Principal projection axis for intersection calculations.
+  nu, nv, nd, bnu, bnv, cnu, cnv: Precomputed barycentric terms used to
+    speed up intersection tests.
+  Internal helper: Compute a bump-perturbed normal for normal N at point C.
+  Interface: Primitive methods, basic accessors and setters, and
+    GetMinCoord(int coord) / GetMaxCoord(int coord) for axis-aligned bounds.
+
+Polyhedron
+  Vector3 O, size, angles: Mesh center, scale per axis, and rotation per axis.
+  Vector3* vertexN: Mesh vertex normals.
+  std::pair<double,double>* pixel: Mesh texture coordinates.
+  TriangleTree* tree: k-d tree for the triangles.
+  Interface: Primitive methods and basic accessors and setters.
+
+light, pointLight, areaLight: light sources
+------------------------------------------
+Light
+  Data
+    int sample: Random light identifier used by the antialiasing hash.
+    Color color: Emitted color.
+    Light* next: Next light in the scene list.
+    double crash_dist: Ray distance to the light intersection.
+  Interface
+    Basic accessors.
+    Input(string var, stringstream&): Read the named property.
+    GetO(): Return the light center.
+    Collide(Vector3 ray_O, Vector3 ray_V): Test for an intersection and
+      record the distance in crash_dist.
+    GetIrradiance(...): Evaluate irradiance at a surface hit, weighted by
+      the diffuse or specular factor, including shadows.
+    EmitPhoton(): Sample a photon emitted by this source.
+
+PointLight: Light subclass with position O. Implements the Light interface.
+AreaLight: Rectangular Light subclass with center O and half-axes Dx and Dy.
+  Implements the Light interface.
+
+objReader: OBJ mesh loading
+---------------------------
+ObjReader
+  Data
+    Polyhedron* polyhedron: Destination mesh.
+    vSize, vtSize, vnSize, fSize, matSize: Counts of vertices, texture
+      coordinates, normals, triangles, and materials.
+    Vector3* v, *vn: Vertices and normals.
+    std::pair<double,double>* vt: Texture coordinates.
+    Triangle** tris, Material** mat: Triangles and materials.
+    std::map<std::string,int> matMap: Material names mapped to indices.
+  Internal methods
+    ReadMtlSize(), ReadObjSize(): Count material and mesh records.
+    ReadMtl(): Read materials from an MTL file.
+    CalnVn(): Calculate vertex normals.
+  Interface
+    ReadObj(std::string file): Load an OBJ, apply the destination mesh's
+      transforms or selection, and import the result into the polyhedron.
+
+triangleTree: triangle k-d tree
+-------------------------------
+TriangleBox
+  Vector3 minPos, maxPos: Minimum and maximum coordinates of the bounding box.
+  Update(Triangle*): Expand the bounds to include a triangle.
+  Cantain(Vector3 O): Test whether point O lies inside.
+  CalnArea(): Compute the box's surface area.
+  Collide(Vector3 ray_O, Vector3 ray_V): Intersect a ray with the box. A
+    negative distance indicates a miss.
+
+TriangleNode
+  Triangle** tris, int size: Triangles and triangle count at this node.
+  int plane, double split: Splitting axis and coordinate.
+  TriangleBox box: Bounding box.
+  TriangleNode* leftNode, *rightNode: Child nodes.
+
+TriangleTree
+  TriangleNode* root: Root node.
+  Internal methods
+    DeleteTree(TriangleNode*): Delete the subtree rooted at the node.
+    SortTriangle(Triangle** tris, int l, int r, int coord, bool minCoord):
+      Sort triangles in the given range by the chosen minimum or maximum
+      coordinate on the chosen axis.
+    DivideNode(TriangleNode*): Split a node.
+    TravelTree(TriangleNode* node, Vector3 ray_O, Vector3 ray_V): Traverse
+      the tree to test a ray from the given node.
+  Interface
+    BuildTree(): Build the tree.
+    Collide(Vector3 ray_O, Vector3 ray_V): Return the ray-mesh intersection
+      as a Collider.
+
+photonmap: photon storage and nearest-neighbor queries
+-----------------------------------------------------
+Photon
+  Vector3 pos, dir: Hit position and incoming direction.
+  Color power: Photon energy.
+  int plane: Splitting axis in the k-d tree.
+
+Nearestphotons
+  Vector3 pos: Query point.
+  max_photons, found: Maximum retained photons and current photon count.
+  bool got_heap: Whether the max-heap is initialized.
+  double* dist2, Photon** photons: Squared distances and nearest photons.
+
+Photonmap
+  Data
+    max_photons, stored_photons, emit_photons: Photon capacity, stored count,
+      and emission count.
+    Photon* photons: Stored photons.
+    Vector3 box_min, box_max: Spatial bounds.
+  Internal methods
+    BalanceSegment(Photon* porg, int index, int st, int en): Balance a range
+      of stored photons.
+    MedianSplit(Photon* porg, int st, int en, int med, int axis): Partition a
+      range around the median on the specified axis.
+    LocatePhotons(Nearestphotons* np, int index): Find the nearest photons.
+  Interface
+    Basic accessors and setters.
+    GetIrradiance(Collider* collider, double max_dist, int n): Estimate
+      irradiance at the intersection using up to n nearby photons within
+      max_dist.
+    GetRadius2(Collider* collider, double max_dist, int n): Return the
+      squared radius required to contain n photons, limited by max_dist.
+    Store(Photon): Store a photon.
+    Balance(): Build the balanced k-d tree after storage and before queries.
+
+hitpointMap: progressive photon-mapping hit points
+-------------------------------------------------
+Hitpoint
+  Vector3 pos, dir, N: Position, incoming direction, and surface normal.
+  Primitive* primitive: Primitive at the hit point.
+  int rc: Pixel index, with row rc / W and column rc % W.
+  Color weight: Hit point's weight in the pixel estimate.
+  int plane: Splitting axis in the k-d tree.
+  float R2, maxR2: Squared search radius at the hit point and maximum squared
+    radius in its subtree.
+  float num, deltaNum: Photon count and photons added in the current pass.
+  Color color: Accumulated color estimate.
+  CalnIrradiance(Photon*): Calculate a photon's contribution.
+
+HitpointMap
+  Data
+    maxHitpoints, storedHit: Capacity and stored hit-point count.
+    Hitpoint* hitpoints: Stored hit points.
+    Vector3 boxMin, boxMax: Spatial bounds.
+    double reduction: PPM reduction factor.
+  Internal methods
+    BalanceSegment(Hitpoint* horg, int index, int st, int en): Balance a
+      range of hit points.
+    MedianSplit(Hitpoint* horg, int st, int en, int med, int axis): Partition
+      hit points around the median on the specified axis.
+    MaintainHitpointsMaxR2(): Maintain each subtree's maximum radius.
+    LocatePhoton(Photon* photon, int index): Add the photon to hit points
+      whose search regions contain it.
+  Interface
+    Basic accessors and setters.
+    Store(Hitpoint): Store a hit point.
+    MaintainHitpoints(): Apply radius reduction between PPM iterations.
+    Balance(): Build the tree after storage and before queries.
+    InsertPhoton(Photon): Insert a photon and compute its image contribution.
+
+raytracer: rendering engine
+---------------------------
+Raytracer
+  Data
+    input, output: Scene TXT and output BMP filenames.
+    Scene* scene, Camera* camera: Scene and camera being rendered.
+    Photonmap* photonmap, HitpointMap* hitpointMap: Photon and hit-point maps.
+  Internal methods
+    CalnDiffusion(Collider* collider, int* hash, int rc, Color weight):
+      Compute diffuse lighting. The hash records the primitives crossed by
+      the ray. Neighboring pixels with different hashes are supersampled.
+      rc identifies the pixel, and weight gives this ray's contribution.
+    CalnReflection(Collider* collider, Vector3 ray_V, int dep, bool refracted,
+      int* hash, int rc, Color weight): Compute reflected color. ray_V is the
+      incoming direction, dep is the recursion depth, and refracted records
+      whether the ray has been refracted an odd number of times.
+    CalnRefraction(Collider* collider, Vector3 ray_V, int dep, bool refracted,
+      int* hash, int rc, Color weight): Compute refracted color.
+    RayTracing(Vector3 ray_O, Vector3 ray_V, int dep, bool refracted,
+      int* hash, int rc, Color weight): Trace a ray through the recursion.
+    Sampling(int threadID, int randID): Trace primary samples. randID
+      supplies the random seed for the worker identified by threadID.
+    Resampling(int threadID, int randID): Supersample for antialiasing.
+    MultiThreadSampling(int randIDBase = 0): Run sampling in parallel using
+      seeds starting at randIDBase.
+    MultiThreadResamplling(int randIDBase = 0): Run parallel supersampling
+      (historical spelling in the design notes).
+    ProgressivePhotonMapping(int SPPMIter = 0): Run a progressive
+      photon-mapping iteration.
+    GenerateImage(std::string file): Export the camera buffer to an image.
+  Interface
+    Set the input and output filenames.
+    Run(): Render the input scene description and write the output bitmap.
+
+photontracer: photon tracing engine
+-----------------------------------
+Photontracer
+  Data
+    Scene* scene: Scene being rendered.
+    Photonmap* photonmap, HitpointMap* hitpointMap: Photon and hit-point maps.
+  Internal methods
+    PhotonTracing(Photon, int dep): Follow a photon through successive hits.
+    PhotonDiffusion(), PhotonReflection(), PhotonRefraction(): Sample and
+      simulate the corresponding interaction when selected. The refracted
+      flag tracks whether the photon has been refracted an odd number of times.
+    Emitting(int threadID, int randID): Emit photons in parallel using a
+      random seed for each worker.
+  Interface
+    Set the scene and photon map.
+    CalnPhotonmap(): Calculate the scene's photon map.
+    Run(int randIDBase = 0): Run photon tracing to build the map.
+
+4. Adding a primitive or light source
+
+Subclass the appropriate base type, implement its virtual methods, and add
+the corresponding dispatch in Scene::CreateScene().

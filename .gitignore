@@ -12,3 +12,6 @@ obj/
 
 # Local signing material
 *.pfx
+
+# Generated canopy render
+/masters-canopy/results/generated-render.bmp

@@ -8,8 +8,8 @@ int main()
     double start_time = clock();
 
     Raytracer* raytracer = new Raytracer;
-    raytracer->SetInput("scene.txt");
-    raytracer->SetOutput("picture.bmp");
+    raytracer->SetInput("scenes/scene.txt");
+    raytracer->SetOutput("results/generated-render.bmp");
     raytracer->Run();
     delete raytracer;
 

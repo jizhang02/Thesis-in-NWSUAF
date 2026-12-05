@@ -1,0 +1,125 @@
+// Use // or # to start a comment.
+// Fields marked required must be supplied. Other fields are optional or have defaults.
+background			# Set the background
+	color= 0.1 0.1 0.1		// Background color [default: (0,0,0)]
+end				# End background settings
+
+camera				# Set the camera parameters
+	algorithm= PM			// Rendering algorithm (RC, RT, PM, PPM, or SPPM) [default: PPM]
+	O= 0 -8 2			// Film-plane position [required]
+	N= 0 1 -0.1			// Camera viewing direction [required]
+	image_H= 600			// BMP image height in pixels [default: 420]
+	image_W= 600			// BMP image width in pixels [default: 420]
+	lens_H= 1			// Lens height relative to the lens-to-film distance [default: 0.88]
+	lens_W= 1			// Camera lens width [default: 0.88]
+	shade_quality= 4		// Area light sampling quality [default: 4]
+	drefl_quality= 15		// Glossy reflection quality [default: 4]
+	max_hitpoints= 4000000		// Photon map capacity [default: 4000000]
+	iterations= 2000		// PPM iteration count [default: 5000]
+	reduction= 0.7			// PPM reduction factor [default: 0.7]
+	max_photons= 10000000		// Maximum photons in PM [default: 500000; recommended for PM: 1e7]
+	emit_photons= 18000000		// Total emitted photons [default: 100000; recommended for PM: 1e7]
+	sample_photons= 500		// Photons sampled per hit in PM [default: 10; recommended for PM: 500]
+	sample_dist= 0.1		// Maximum sampling radius [default: 0.1]
+end
+
+light area			# Set up a rectangular light
+	O= 0 0 6			// Center of the rectangular light [required]
+	Dx= 0.5 0 0			// Rectangular light half-axis in x [required]
+	Dy= 0 0.5 0			// Rectangular light half-axis in y [required]
+	color= 50 50 50			// Light color [required]
+end
+
+primitive plane			#Left Wall
+	N= 1 0 0
+	R= -5
+	color= 1 0.2 0.2
+	diff= 0.3
+end
+primitive plane			#Right Wall
+	N= 1 0 0
+	R= 5
+	color= 0.2 0.2 1
+	diff= 0.3
+end
+primitive plane			#Floor
+	N= 0 0 1
+	R= 0
+	color= 1 1 1
+	diff= 0.5
+	refl= 0.3
+	drefl= 0.15
+	texture= textures/floor.bmp
+	Dx= 12 0 0
+	Dy= 0 12 0
+end
+primitive plane			#Ceiling
+	N= 0 0 1
+	R= 10
+	color= 1 1 1
+	diff= 0.5
+end
+primitive plane			#Front Wall
+	N= 0 1 0
+	R= 5
+	color= 1 1 1
+	diff= 0.5
+	texture= textures/marble.bmp
+	Dx= 20 0 0
+	Dy= 0 0 20
+end
+primitive plane			#Back Wall
+	N= 0 1 0
+	R= -10
+	color= 1 1 1
+	diff= 0.5
+end
+
+primitive polyhedron
+	O= 2.5 -1.2 0.84
+	size= 2 2 2
+	angles= 0 0 -75
+	mesh= models/horse.obj
+	refr= 1
+	rindex= 1.7
+	absor= 1 2 3
+end
+
+primitive polyhedron
+	O= -2 -1 0.99
+	size= 2 2 2
+	angles= 0 0 30
+	mesh= models/bunny.obj
+	diff= 0.6
+	spec= 0.3
+	color= 1 0.5 0.5
+end
+
+primitive polyhedron
+	O= 0 2 1.42
+	size= 4 4 4
+	angles= 0 0 90
+	mesh= models/dragon.obj
+	diff= 0.6
+	color= 0.5 1 0.5
+end
+
+primitive polyhedron
+	O= 0.5 -1.5 1.01
+	size= 2 2 2
+	angles= 0 0 -25
+	mesh= models/kitten.obj
+	diff= 0.1
+	refl= 0.5
+	spec= 0.3
+	color= 1 1 1
+end
+
+primitive polyhedron
+	O= -3 4.6 3
+	size= 2 2 2
+	mesh= models/rocker.obj
+	refr= 1
+	rindex= 1.7
+	absor= 2 2 0.5
+end

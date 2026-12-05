@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<CodeBlocks_project_file>
+	<FileVersion major="1" minor="6" />
+	<Project>
+		<Option title="PhotonMapping0308" />
+		<Option pch_mode="2" />
+		<Option compiler="gcc" />
+		<Build>
+			<Target title="Debug">
+				<Option output="../bin/Debug/PhotonMapping0308" prefix_auto="1" extension_auto="1" />
+				<Option object_output="../obj/Debug/" />
+				<Option working_dir=".." />
+				<Option type="1" />
+				<Option compiler="gcc" />
+				<Compiler>
+					<Add option="-g" />
+				</Compiler>
+			</Target>
+			<Target title="Release">
+				<Option output="../bin/Release/PhotonMapping0308" prefix_auto="1" extension_auto="1" />
+				<Option object_output="../obj/Release/" />
+				<Option working_dir=".." />
+				<Option type="1" />
+				<Option compiler="gcc" />
+				<Compiler>
+					<Add option="-O2" />
+				</Compiler>
+				<Linker>
+					<Add option="-s" />
+				</Linker>
+			</Target>
+		</Build>
+		<Compiler>
+			<Add option="-Wall" />
+			<Add option="-fexceptions" />
+		</Compiler>
+		<Unit filename="main/areaLight.cpp" />
+		<Unit filename="main/areaLight.h" />
+		<Unit filename="main/bmp.cpp" />
+		<Unit filename="main/bmp.h" />
+		<Unit filename="main/camera.cpp" />
+		<Unit filename="main/camera.h" />
+		<Unit filename="main/color.cpp" />
+		<Unit filename="main/color.h" />
+		<Unit filename="main/hitpointMap.cpp" />
+		<Unit filename="main/hitpointMap.h" />
+		<Unit filename="main/light.cpp" />
+		<Unit filename="main/light.h" />
+		<Unit filename="main/main.cpp" />
+		<Unit filename="main/material.cpp" />
+		<Unit filename="main/material.h" />
+		<Unit filename="main/objReader.cpp" />
+		<Unit filename="main/objReader.h" />
+		<Unit filename="main/photonmap.cpp" />
+		<Unit filename="main/photonmap.h" />
+		<Unit filename="main/photontracer.cpp" />
+		<Unit filename="main/photontracer.h" />
+		<Unit filename="main/plane.cpp" />
+		<Unit filename="main/plane.h" />
+		<Unit filename="main/pointLight.cpp" />
+		<Unit filename="main/pointLight.h" />
+		<Unit filename="main/polyhedron.cpp" />
+		<Unit filename="main/polyhedron.h" />
+		<Unit filename="main/primitive.cpp" />
+		<Unit filename="main/primitive.h" />
+		<Unit filename="main/raytracer.cpp" />
+		<Unit filename="main/raytracer.h" />
+		<Unit filename="main/rectangle.cpp" />
+		<Unit filename="main/rectangle.h" />
+		<Unit filename="main/scene.cpp" />
+		<Unit filename="main/scene.h" />
+		<Unit filename="main/sphere.cpp" />
+		<Unit filename="main/sphere.h" />
+		<Unit filename="main/triangle.cpp" />
+		<Unit filename="main/triangle.h" />
+		<Unit filename="main/triangleTree.cpp" />
+		<Unit filename="main/triangleTree.h" />
+		<Unit filename="main/vector3.cpp" />
+		<Unit filename="main/vector3.h" />
+		<Extensions>
+			<code_completion />
+			<debugger />
+		</Extensions>
+	</Project>
+</CodeBlocks_project_file>

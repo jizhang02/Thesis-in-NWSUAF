@@ -1,0 +1,54 @@
+Ray Tracing User Manual
+21 June 2015
+THU / CST / 33 / Gu Yizheng (zsyzgu@163.com)
+
+1. Overview
+
+This rendering engine supports ray casting, ray tracing, photon mapping, and
+progressive photon mapping. It renders a 3D scene from a text description and
+exports the result as a BMP image.
+
+2. Original environment
+
+Language: C++
+Compiler: MinGW32 4.8.1
+Operating system: Windows 8
+
+3. Example program
+
+#include "raytracer.h"
+
+int main() {
+    Raytracer* raytracer = new Raytracer;
+    raytracer->SetInput("scenes/scene.txt");
+    raytracer->SetOutput("results/generated-render.bmp");
+    raytracer->Run();
+    delete raytracer;
+    return 0;
+}
+
+4. Sample scenes
+
+The scene descriptions and example images are in sample-scenes/. The times
+below are from the original runs.
+
+A. Five spheres on a plane, rendered with photon mapping.
+   PM: approximately 124.963 s
+
+B. An animal model in a room, rendered with four algorithms. The PM example
+   uses slightly different camera settings.
+   RC:  approximately   62.254 s
+   RT:  approximately  508.519 s
+   PM:  approximately  589.979 s
+   PPM: approximately 1543.092 s
+
+C. An animal model in a room, rendered with photon mapping and depth of field.
+   PM: approximately 34083.586 s
+
+5. Light color and photon energy
+
+1. Each RGB component of an object's color is at most 1. Subtracting the
+   object's RGB value from (1, 1, 1) gives the fraction absorbed per channel.
+2. A light source's RGB components can exceed 1. In this model, a light with
+   energy (r, g, b) gives that RGB value to a surface facing it at a distance
+   of one meter. Light energy falls off with the square of the distance.
